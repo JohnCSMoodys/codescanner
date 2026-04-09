@@ -26,6 +26,13 @@ _SEVERITY_COLOR = {
     "low":      "#65a30d",
 }
 
+_RISK_COLOR = {
+    "critical": "#dc2626",
+    "high":     "#ea580c",
+    "medium":   "#d97706",
+    "low":      "#65a30d",
+}
+
 _GRADE_COLOR = {
     "A": "#16a34a",
     "B": "#65a30d",
@@ -123,7 +130,52 @@ def _top_issues(result: ScanResult, limit: int = 20) -> str:
     )
 
 
+def _risk_badge(label: str, score: float) -> str:
+    color = _RISK_COLOR.get(label, "#888")
+    return (
+        f"<span style='color:{color};font-weight:700'>{score}</span> "
+        f"<span style='font-size:0.78em;color:{color}'>{label.upper()}</span>"
+    )
+
+
+def _risk_table(result: ScanResult) -> str:
+    risky = [f for f in result.files if f.risk_score is not None]
+    if not risky:
+        return "<p style='color:#888'>No risk data — run with <code>--risk</code> flag.</p>"
+    risky.sort(key=lambda f: -(f.risk_score or 0))
+
+    rows = []
+    for fr in risky[:15]:
+        rel = os.path.relpath(fr.path, result.directory)
+        max_cx = max((fn.complexity for fn in fr.functions), default=0)
+        rows.append(
+            f"<tr style='border-bottom:1px solid #e5e7eb'>"
+            f"<td style='padding:6px 10px;font-family:monospace;font-size:0.82em'>{rel}</td>"
+            f"<td style='padding:6px 10px;text-align:center'>"
+            f"{_risk_badge(fr.risk_label or 'low', fr.risk_score or 0)}</td>"
+            f"<td style='padding:6px 10px;text-align:right'>{fr.churn}</td>"
+            f"<td style='padding:6px 10px;text-align:right'>{max_cx}</td>"
+            f"<td style='padding:6px 10px;text-align:right'>{len(fr.smells)}</td>"
+            f"<td style='padding:6px 10px;text-align:right'>{len(fr.security_issues)}</td>"
+            f"</tr>"
+        )
+    return (
+        "<table style='border-collapse:collapse;width:100%;font-size:0.88em'>"
+        "<thead><tr style='background:#f3f4f6;font-size:0.82em'>"
+        "<th style='padding:7px 10px;text-align:left'>File</th>"
+        "<th style='padding:7px 10px;text-align:center'>Risk</th>"
+        "<th style='padding:7px 10px;text-align:right'>Churn</th>"
+        "<th style='padding:7px 10px;text-align:right'>Max Complexity</th>"
+        "<th style='padding:7px 10px;text-align:right'>Smells</th>"
+        "<th style='padding:7px 10px;text-align:right'>Security</th>"
+        "</tr></thead><tbody>"
+        + "".join(rows)
+        + "</tbody></table>"
+    )
+
+
 def _file_table(result: ScanResult) -> str:
+    has_risk = any(f.risk_score is not None for f in result.files)
     rows = []
     for fr in sorted(result.files, key=lambda f: -(f.quality_score or 100)):
         rel = os.path.relpath(fr.path, result.directory)
@@ -135,6 +187,16 @@ def _file_table(result: ScanResult) -> str:
             f"{c}×{s[0].upper()}</span>"
             for s, c in sorted(sec_counts.items(), key=lambda x: x[0])
         ) or "—"
+
+        risk_cell = ""
+        if has_risk:
+            if fr.risk_score is not None:
+                risk_cell = (
+                    f"<td style='padding:6px 10px;text-align:center'>"
+                    f"{_risk_badge(fr.risk_label or 'low', fr.risk_score)}</td>"
+                )
+            else:
+                risk_cell = "<td style='padding:6px 10px;text-align:center'>—</td>"
 
         rows.append(
             f"<tr style='border-bottom:1px solid #e5e7eb'>"
@@ -148,9 +210,14 @@ def _file_table(result: ScanResult) -> str:
             f"<td style='padding:6px 10px'>{sec_html}</td>"
             f"<td style='padding:6px 10px;text-align:center'>"
             f"{_score_bar(fr.quality_score, fr.quality_grade)}</td>"
-            f"</tr>"
+            + risk_cell
+            + f"</tr>"
         )
 
+    risk_header = (
+        "<th style='padding:7px 10px;text-align:center'>Risk</th>"
+        if has_risk else ""
+    )
     return (
         "<table style='border-collapse:collapse;width:100%;font-size:0.88em'>"
         "<thead><tr style='background:#f3f4f6;font-size:0.82em'>"
@@ -163,7 +230,8 @@ def _file_table(result: ScanResult) -> str:
         "<th style='padding:7px 10px;text-align:right'>Smells</th>"
         "<th style='padding:7px 10px;text-align:left'>Security</th>"
         "<th style='padding:7px 10px;text-align:center'>Score</th>"
-        "</tr></thead><tbody>"
+        + risk_header
+        + "</tr></thead><tbody>"
         + "".join(rows)
         + "</tbody></table>"
     )
@@ -245,6 +313,11 @@ def write_html(result: ScanResult, output_path: str) -> None:
   <h2>Languages</h2>
   <div class="section">
     {_lang_bar_chart(result.files_by_language)}
+  </div>
+
+  <h2>Top Risk Files</h2>
+  <div class="section">
+    {_risk_table(result)}
   </div>
 
   <h2>Top Issues</h2>

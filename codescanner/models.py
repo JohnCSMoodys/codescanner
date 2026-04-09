@@ -60,6 +60,9 @@ class FileResult:
     quality_score: Optional[float] = None
     quality_grade: Optional[str] = None
     parse_error: Optional[str] = None
+    churn: int = 0
+    risk_score: Optional[float] = None
+    risk_label: Optional[str] = None
 
     def to_dict(self) -> dict:
         return {
@@ -111,6 +114,9 @@ class FileResult:
             "quality_score": self.quality_score,
             "quality_grade": self.quality_grade,
             "parse_error": self.parse_error,
+            "churn": self.churn,
+            "risk_score": self.risk_score,
+            "risk_label": self.risk_label,
         }
 
 
